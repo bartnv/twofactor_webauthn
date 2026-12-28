@@ -6,7 +6,7 @@
  |                                                                       |
  | Copyright (C) The Roundcube Dev Team                                  |
  | Copyright (C) Kolab Systems AG                                        |
- | Copyright (C) 2023 Bart Noordervliet                                  |
+ | Copyright (C) 2026 Bart Noordervliet                                  |
  |                                                                       |
  | Licensed under the GNU General Public License version 3 or            |
  | any later version with exceptions for skins & plugins.                |
@@ -65,7 +65,7 @@ if ($prefs['twofactor_webauthn']['activate']) {
   print "MFA disabled for user $username\n";
 }
 else {
-  if (count($prefs['twofactor_webauthn']['keys']) < 1) {
+  if (count(json_decode($prefs['twofactor_webauthn']['keys'] ?? '[]') ?: []) < 1) {
     rcube::raise_error("Cannot enable MFA (no keys configured)");
     exit;
   }
