@@ -9,9 +9,7 @@
  * @url https://github.com/bartnv/twofactor_webauthn
  */
 
-require('3rdparty/WebAuthn/WebAuthn.php');
-require('3rdparty/CBOR/CBOREncoder.php');
-require('3rdparty/CBOR/Types/CBORByteString.php');
+require_once(__DIR__ . '/webauthn_adapter.php');
 
 class twofactor_webauthn extends rcube_plugin {
   function init() {
@@ -44,6 +42,14 @@ class twofactor_webauthn extends rcube_plugin {
     return $args;
   }
 
+  private function getWebauthn() {
+    $rcmail = rcmail::get_instance();
+    // strip an optional port from the host, the rp id is the domain only
+    $rpId = parse_url('http://' . $_SERVER['HTTP_HOST'], PHP_URL_HOST) ?: $_SERVER['HTTP_HOST'];
+    $rpName = $rcmail->config->get('product_name') ?: 'Roundcube Webmail';
+    return new twofactor_webauthn_adapter($rpName, $rpId);
+  }
+
   // Re-use the regular login form, removing inputs with jquery (see twofactor_webauthn_form.js)
   function login_after($args) {
 		$rcmail = rcmail::get_instance();
@@ -54,13 +60,13 @@ class twofactor_webauthn extends rcube_plugin {
       return;
     }
 
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+    $webauthn = $this->getWebauthn();
     $challenge = $webauthn->prepareForLogin($config['keys']);
-    $this->saveConfig($config);
     $rcmail->output->set_env('twofactor_webauthn_challenge', $challenge);
-		$rcmail->output->set_pagetitle($this->gettext('twofactor_webauthn'));
-		$this->add_texts('localization', true);
-		$this->include_script('twofactor_webauthn_form.js');
+    $rcmail->output->set_pagetitle($this->gettext('twofactor_webauthn'));
+    $this->add_texts('localization', true);
+    $this->include_script('twofactor_webauthn.js');
+    $this->include_script('twofactor_webauthn_form.js');
 
   	$rcmail->output->send('login');
   }
@@ -111,7 +117,7 @@ class twofactor_webauthn extends rcube_plugin {
     }
     $config = $this->getConfig();
     if (isset($config['lock']) && $config['lock'] === true) {
-      $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+      $webauthn = $this->getWebauthn();
       $challenge = $webauthn->prepareForLogin($config['keys']);
       if ($config['activate'] != $activate) $config['setactivate'] = $activate;
       if ($config['lock'] != $lock) $config['setlock'] = $lock;
@@ -134,17 +140,16 @@ class twofactor_webauthn extends rcube_plugin {
       $rcmail->output->show_message($this->gettext('error_locked'), 'error');
       return;
     }
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
-    $challenge = $webauthn->prepareChallengeForRegistration($rcmail->config->get('product_name'), '1', true);
+    $webauthn = $this->getWebauthn();
+    $challenge = $webauthn->prepareChallengeForRegistration(hash('sha256', $rcmail->user->get_username(), true), $rcmail->user->get_username());
     $rcmail->output->command('plugin.twofactor_webauthn_challenge', [ 'mode' => 'register', 'challenge' => $challenge ]);
   }
 
   function twofactor_webauthn_test() {
     $rcmail = rcmail::get_instance();
     $config = $this->getConfig();
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+    $webauthn = $this->getWebauthn();
     $challenge = $webauthn->prepareForLogin($config['keys']);
-    $this->saveConfig($config);
     $rcmail->output->command('plugin.twofactor_webauthn_challenge', [ 'mode' => 'test', 'challenge' => $challenge ]);
   }
 
@@ -155,9 +160,10 @@ class twofactor_webauthn extends rcube_plugin {
       return;
     }
     $rcmail = rcmail::get_instance();
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+    $webauthn = $this->getWebauthn();
     $config = $this->getConfig();
-    if ($webauthn->authenticate($response, $config['keys'])) {
+    $key = $webauthn->authenticate($response, $config['keys']);
+    if ($key) {
       if (isset($config['setactivate']) || isset($config['setlock'])) {
         if (isset($config['setactivate'])) {
           $config['activate'] = $config['setactivate'];
@@ -172,8 +178,7 @@ class twofactor_webauthn extends rcube_plugin {
         return;
       }
       $this->saveConfig($config);
-      $response = json_decode($response);
-      $rcmail->output->show_message($this->gettext('key_checked') . ' ' . dechex(crc32(implode('', $response->rawId))), 'confirmation');
+      $rcmail->output->show_message($this->gettext('key_checked') . ' ' . dechex(crc32(implode('', $key->id))), 'confirmation');
     }
     else {
       $rcmail->output->show_message($this->gettext('authentication_failed'), 'warning');
@@ -188,9 +193,16 @@ class twofactor_webauthn extends rcube_plugin {
     }
     $name = rcube_utils::get_input_value('name', rcube_utils::INPUT_POST);
     $rcmail = rcmail::get_instance();
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+    $webauthn = $this->getWebauthn();
     $config = $this->getConfig();
-    $config['keys'] = $webauthn->register($response, $config['keys'] ?? '', $name);
+    try {
+      $config['keys'] = $webauthn->register($response, $config['keys'] ?? '', $name);
+    }
+    catch (Exception $e) {
+      error_log('twofactor_webauthn: registration failed: ' . $e->getMessage());
+      $rcmail->output->show_message($this->gettext('authentication_failed'), 'warning');
+      return;
+    }
     $this->saveConfig($config);
     $rcmail->output->show_message($this->gettext('key_registered'), 'confirmation');
     $rcmail->output->command('plugin.twofactor_webauthn_list', $this->getList($config));
@@ -255,18 +267,18 @@ class twofactor_webauthn extends rcube_plugin {
       return;
     }
     $rcmail = rcmail::get_instance();
-    $webauthn = new \Davidearl\WebAuthn\WebAuthn($_SERVER['HTTP_HOST']);
+    $webauthn = $this->getWebauthn();
     $config = $this->getConfig();
     if ($webauthn->authenticate($response, $config['keys'])) {
       $_SESSION['twofactor_webauthn_checked'] = 1;
       $rcmail->output->show_message($this->gettext('authentication_succeeded'), 'confirmation');
       $rcmail->output->command('plugin.twofactor_webauthn_redirect', [ 'url' => $rcmail->url(['_task'=>'mail'], true, false, true), 'delay' => 1 ]);
+      $this->saveConfig($config);
     }
     else {
       $rcmail->output->show_message($this->gettext('authentication_failed'), 'warning');
       $rcmail->output->command('plugin.twofactor_webauthn_redirect', [ 'url' => $rcmail->url([], true), 'delay' => 10 ]);
     }
-    $this->saveConfig($config);
   }
 
   public function twofactor_webauthn_form() {
@@ -274,6 +286,7 @@ class twofactor_webauthn extends rcube_plugin {
     $config = $this->getConfig();
 
     $rcmail->output->set_env('product_name', $rcmail->config->get('product_name'));
+    $rcmail->output->set_env('twofactor_webauthn_settings', true);
     $rcmail->output->set_env('twofactor_webauthn_keylist', json_encode($this->getList($config)));
 
     $keys = html::tag('legend', [], rcube::Q($this->gettext('registered_keys')));

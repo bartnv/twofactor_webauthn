@@ -20,12 +20,15 @@
         }
     ],
     "require": {
-        "php": ">=7.0",
+        "php": ">=7.4",
         "roundcube/plugin-installer": ">=0.1.6"
+    },
+    "suggest": {
+        "lbuchs/webauthn": "Required, but vendored in 3rdparty/lbuchs for manual installs"
     },
     "extra": {
         "roundcube": {
-            "min-version": "1.4"
+            "min-version": "1.6"
         }
     },
     "minimum-stability": "stable"

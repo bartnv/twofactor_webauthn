@@ -1,5 +1,8 @@
 if (window.rcmail) {
 	rcmail.addEventListener('init', function(evt) {
+		// this script is also included on the login page for its shared
+		// WebAuthn ceremony functions; only wire up the settings UI here
+		if (!rcmail.env.twofactor_webauthn_settings) return;
 		rcmail.register_command('plugin.twofactor_webauthn_prepare', twofactor_webauthn_prepare, true);
 		rcmail.register_command('plugin.twofactor_webauthn_rename', twofactor_webauthn_rename, true);
 		rcmail.register_command('plugin.twofactor_webauthn_delete', twofactor_webauthn_delete, true);
@@ -78,45 +81,44 @@ function twofactor_webauthn_list(data) {
 	}
 }
 
-// WebAuthn support by David Earl - https://github.com/davidearl/webauthn/ - License: MIT - Version: 2022-12-08
+// --- WebAuthn browser ceremonies -------------------------------------------
+// Responses are sent in the standard wire format expected by lbuchs/WebAuthn:
+// binary values as base64url strings (rawId, clientDataJSON, attestationObject,
+// authenticatorData, signature). Challenge and origin are verified server-side.
+
+function twofactor_webauthn_b64u_encode(buffer) {
+	var bytes = new Uint8Array(buffer);
+	var binary = '';
+	for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function twofactor_webauthn_b64u_decode(b64url) {
+	var str = atob(b64url.replace(/-/g, '+').replace(/_/g, '/'));
+	var bytes = new Uint8Array(str.length);
+	for (var i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
+	return bytes;
+}
+
 function webauthnRegister(key, callback){
-	key = JSON.parse(key);
-	key.publicKey.attestation = undefined;
-	key.publicKey.challenge = new Uint8Array(key.publicKey.challenge); // convert type for use by key
-	key.publicKey.user.id = new Uint8Array(key.publicKey.user.id);
+	var pk = JSON.parse(key).publicKey;
+	pk.challenge = twofactor_webauthn_b64u_decode(pk.challenge);
+	pk.user.id = twofactor_webauthn_b64u_decode(pk.user.id);
+	if (pk.excludeCredentials) {
+		pk.excludeCredentials.forEach(function(cred, idx) {
+			pk.excludeCredentials[idx].id = twofactor_webauthn_b64u_decode(cred.id);
+		});
+	}
 
-	navigator.credentials.create({publicKey: key.publicKey})
-		.then(function (aNewCredentialInfo) {
-			var cd = JSON.parse(String.fromCharCode.apply(null, new Uint8Array(aNewCredentialInfo.response.clientDataJSON)));
-			if (key.b64challenge != cd.challenge) {
-				return callback(false, 'key returned something unexpected (1)');
-			}
-			if ('https://'+key.publicKey.rp.name != cd.origin) {
-				return callback(false, 'key returned something unexpected (2)');
-			}
-			if (! ('type' in cd)) {
-				return callback(false, 'key returned something unexpected (3)');
-			}
-			if (cd.type != 'webauthn.create') {
-				return callback(false, 'key returned something unexpected (4)');
-			}
-
-			var ao = [];
-			(new Uint8Array(aNewCredentialInfo.response.attestationObject)).forEach(function(v){
-				ao.push(v);
-			});
-			var rawId = [];
-			(new Uint8Array(aNewCredentialInfo.rawId)).forEach(function(v){
-				rawId.push(v);
-			});
+	navigator.credentials.create({ publicKey: pk })
+		.then(function(aNewCredentialInfo) {
 			var info = {
-				rawId: rawId,
 				id: aNewCredentialInfo.id,
+				rawId: twofactor_webauthn_b64u_encode(aNewCredentialInfo.rawId),
 				type: aNewCredentialInfo.type,
 				response: {
-					attestationObject: ao,
-					clientDataJSON:
-					  JSON.parse(String.fromCharCode.apply(null, new Uint8Array(aNewCredentialInfo.response.clientDataJSON)))
+					attestationObject: twofactor_webauthn_b64u_encode(aNewCredentialInfo.response.attestationObject),
+					clientDataJSON: twofactor_webauthn_b64u_encode(aNewCredentialInfo.response.clientDataJSON)
 				}
 			};
 			callback(true, JSON.stringify(info));
@@ -132,33 +134,27 @@ function webauthnRegister(key, callback){
 			}
 		});
 }
+
 function webauthnAuthenticate(key, cb){
-	var pk = JSON.parse(key);
-	var originalChallenge = pk.challenge;
-	pk.challenge = new Uint8Array(pk.challenge);
-	pk.allowCredentials.forEach(function(k, idx){
-		pk.allowCredentials[idx].id = new Uint8Array(k.id);
-	});
-	navigator.credentials.get({publicKey: pk})
+	var pk = JSON.parse(key).publicKey;
+	pk.challenge = twofactor_webauthn_b64u_decode(pk.challenge);
+	if (pk.allowCredentials) {
+		pk.allowCredentials.forEach(function(k, idx){
+			pk.allowCredentials[idx].id = twofactor_webauthn_b64u_decode(k.id);
+		});
+	}
+
+	navigator.credentials.get({ publicKey: pk })
 		.then(function(aAssertion) {
-			var ida = [];
-			(new Uint8Array(aAssertion.rawId)).forEach(function(v){ ida.push(v); });
-			var cd = JSON.parse(String.fromCharCode.apply(null, new Uint8Array(aAssertion.response.clientDataJSON)));
-			var cda = [];
-			(new Uint8Array(aAssertion.response.clientDataJSON)).forEach(function(v){ cda.push(v); });
-			var ad = [];
-			(new Uint8Array(aAssertion.response.authenticatorData)).forEach(function(v){ ad.push(v); });
-			var sig = [];
-			(new Uint8Array(aAssertion.response.signature)).forEach(function(v){ sig.push(v); });
 			var info = {
+				id: aAssertion.id,
+				rawId: twofactor_webauthn_b64u_encode(aAssertion.rawId),
 				type: aAssertion.type,
-				originalChallenge: originalChallenge,
-				rawId: ida,
 				response: {
-					authenticatorData: ad,
-					clientData: cd,
-					clientDataJSONarray: cda,
-					signature: sig
+					authenticatorData: twofactor_webauthn_b64u_encode(aAssertion.response.authenticatorData),
+					clientDataJSON: twofactor_webauthn_b64u_encode(aAssertion.response.clientDataJSON),
+					signature: twofactor_webauthn_b64u_encode(aAssertion.response.signature),
+					userHandle: aAssertion.response.userHandle ? twofactor_webauthn_b64u_encode(aAssertion.response.userHandle) : null
 				}
 			};
 			cb(true, JSON.stringify(info));
