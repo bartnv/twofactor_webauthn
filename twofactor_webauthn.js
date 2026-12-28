@@ -1,16 +1,22 @@
+// client-side copy of the config lock state, kept in sync by the server
+// (setboxes events); used to reject rename/delete before opening a dialog
+var twofactor_webauthn_locked = false;
+
 if (window.rcmail) {
 	rcmail.addEventListener('init', function(evt) {
 		// this script is also included on the login page for its shared
 		// WebAuthn ceremony functions; only wire up the settings UI here
-		if (!rcmail.env.twofactor_webauthn_settings) return;
-		rcmail.register_command('plugin.twofactor_webauthn_prepare', twofactor_webauthn_prepare, true);
+		if (!rcmail.env.twofactor_webauthn_settings) return;		rcmail.register_command('plugin.twofactor_webauthn_prepare', twofactor_webauthn_prepare, true);
 		rcmail.register_command('plugin.twofactor_webauthn_rename', twofactor_webauthn_rename, true);
 		rcmail.register_command('plugin.twofactor_webauthn_delete', twofactor_webauthn_delete, true);
 		rcmail.register_command('plugin.twofactor_webauthn_test', twofactor_webauthn_test);
 		rcmail.addEventListener('plugin.twofactor_webauthn_challenge', twofactor_webauthn_challenge);
 		rcmail.addEventListener('plugin.twofactor_webauthn_list', twofactor_webauthn_list);
 		rcmail.addEventListener('plugin.twofactor_webauthn_setboxes', twofactor_webauthn_setboxes);
-		if (rcmail.env.twofactor_webauthn_keylist) twofactor_webauthn_list(JSON.parse(rcmail.env.twofactor_webauthn_keylist));
+		if (rcmail.env.twofactor_webauthn_keylist) {
+			twofactor_webauthn_locked = !!rcmail.env.twofactor_webauthn_locked;
+			twofactor_webauthn_list(JSON.parse(rcmail.env.twofactor_webauthn_keylist));
+		}
 		else rcmail.http_get('plugin.twofactor_webauthn_list');
 		// checkboxes apply immediately; when locked, the server answers with a
 		// webauthn challenge before committing the change
@@ -44,6 +50,7 @@ function twofactor_webauthn_save() {
 function twofactor_webauthn_setboxes(state) {
 	$('#twofactor_activate').prop('checked', !!state.activate);
 	$('#twofactor_lock').prop('checked', !!state.lock);
+	twofactor_webauthn_locked = !!state.lock;
 }
 
 function twofactor_webauthn_challenge(data) {
@@ -82,10 +89,18 @@ function twofactor_webauthn_list(data) {
 	for (key of data) {
 		ul.append('<li title="' + key.id + '">' + (key.name??key.id) + ' <span class="rename">✎</span><span class="delete">✖</span>');
 		ul.find('.rename').on('click', function() {
+		  if (twofactor_webauthn_locked) {
+		    rcmail.display_message(rcmail.gettext('error_locked', 'twofactor_webauthn'), 'error');
+		    return false;
+		  }
 		  var name = prompt(rcmail.gettext('edit_key_name', 'twofactor_webauthn') + ' ' + (key.name??key.id));
 		  if (name) { return rcmail.command('plugin.twofactor_webauthn_rename', key.id, name); }
 		});
 		ul.find('.delete').on('click', function() {
+		  if (twofactor_webauthn_locked) {
+		    rcmail.display_message(rcmail.gettext('error_locked', 'twofactor_webauthn'), 'error');
+		    return false;
+		  }
 		  if (confirm(rcmail.gettext('confirm_delete_key', 'twofactor_webauthn') + ' ' + (key.name??key.id) + '?')) {
 		    return rcmail.command('plugin.twofactor_webauthn_delete', key.id);
 		  }

@@ -116,6 +116,9 @@ class twofactor_webauthn extends rcube_plugin {
     $config['lock'] = $lock;
     $this->saveConfig($config);
     $this->rc->output->show_message($this->gettext('successfully_saved'), 'confirmation');
+    // confirm the resulting state, so the client-side lock flag and
+    // checkboxes are always in sync with the stored config
+    $this->rc->output->command('plugin.twofactor_webauthn_setboxes', [ 'activate' => $config['activate'], 'lock' => $config['lock'] ]);
   }
 
   function twofactor_webauthn_prepare() {
@@ -135,14 +138,7 @@ class twofactor_webauthn extends rcube_plugin {
     $webauthn = $this->getWebauthn();
     $config = $this->getConfig();
     $key = $webauthn->authenticate($response, $config['keys']);
-    if (!$key) {
-      $this->rc->output->show_message($this->gettext('authentication_failed'), 'warning');
-      // resync the checkboxes with the actual (unchanged) config
-      $this->rc->output->command('plugin.twofactor_webauthn_setboxes', [ 'activate' => $config['activate'], 'lock' => $config['lock'] ]);
-      return;
-    }
-
-    if (isset($config['setactivate']) || isset($config['setlock'])) {
+    if ($key && (isset($config['setactivate']) || isset($config['setlock']))) {
       if (isset($config['setactivate'])) {
         $config['activate'] = $config['setactivate'];
         unset($config['setactivate']);
@@ -153,10 +149,16 @@ class twofactor_webauthn extends rcube_plugin {
       }
       $this->saveConfig($config);
       $this->rc->output->show_message($this->gettext('successfully_saved'), 'confirmation');
-      return;
     }
-    $this->saveConfig($config);
-    $this->rc->output->show_message($this->gettext('key_checked') . ' ' . self::keyId($key), 'confirmation');
+    elseif ($key) {
+      $this->saveConfig($config);
+      $this->rc->output->show_message($this->gettext('key_checked') . ' ' . self::keyId($key), 'confirmation');
+    }
+    else {
+      $this->rc->output->show_message($this->gettext('authentication_failed'), 'warning');
+    }
+    // keep the client-side checkboxes and lock state in sync after every check
+    $this->rc->output->command('plugin.twofactor_webauthn_setboxes', [ 'activate' => $config['activate'], 'lock' => $config['lock'] ]);
   }
 
   function twofactor_webauthn_register() {
@@ -231,6 +233,7 @@ class twofactor_webauthn extends rcube_plugin {
 
     $this->rc->output->set_env('product_name', $this->rc->config->get('product_name'));
     $this->rc->output->set_env('twofactor_webauthn_settings', true);
+    $this->rc->output->set_env('twofactor_webauthn_locked', $config['lock']);
     $this->rc->output->set_env('twofactor_webauthn_keylist', json_encode($this->getList($config)));
 
     $keys = html::tag('legend', [], rcube::Q($this->gettext('registered_keys')));
