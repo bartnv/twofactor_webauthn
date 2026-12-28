@@ -60,7 +60,13 @@ function twofactor_webauthn_challenge(data) {
 				var name = prompt(rcmail.gettext('request_key_name', 'twofactor_webauthn'));
 				rcmail.http_post('plugin.twofactor_webauthn_register', { response: info, name: name });
 			}
-			else { console.log('webauthRegister failed:', info); }
+			else {
+				console.log('webauthRegister failed:', info);
+				rcmail.display_message(
+					info == 'abort' ? rcmail.gettext('authentication_cancelled', 'twofactor_webauthn')
+					                : rcmail.gettext('authentication_failed', 'twofactor_webauthn'),
+					'warning');
+			}
 		});
 	}
 	else if (data.mode == 'test') {
@@ -70,6 +76,10 @@ function twofactor_webauthn_challenge(data) {
 			}
 			else {
 				console.log('webauthnAuthenticate failed:', info);
+				rcmail.display_message(
+					info == 'abort' ? rcmail.gettext('authentication_cancelled', 'twofactor_webauthn')
+					                : rcmail.gettext('authentication_failed', 'twofactor_webauthn'),
+					'warning');
 				// resync the checkboxes with the actual config (e.g. cancelled challenge)
 				rcmail.http_get('plugin.twofactor_webauthn_list');
 			}
