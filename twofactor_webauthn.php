@@ -91,7 +91,10 @@ class twofactor_webauthn extends rcube_plugin {
   }
 
   function twofactor_webauthn_list() {
-    $this->rc->output->command('plugin.twofactor_webauthn_list', $this->getList());
+    $config = $this->getConfig();
+    $this->rc->output->command('plugin.twofactor_webauthn_list', $this->getList($config));
+    // the checkboxes apply immediately, keep them in sync with the stored config
+    $this->rc->output->command('plugin.twofactor_webauthn_setboxes', [ 'activate' => $config['activate'], 'lock' => $config['lock'] ]);
   }
 
   function twofactor_webauthn_save() {
@@ -134,6 +137,8 @@ class twofactor_webauthn extends rcube_plugin {
     $key = $webauthn->authenticate($response, $config['keys']);
     if (!$key) {
       $this->rc->output->show_message($this->gettext('authentication_failed'), 'warning');
+      // resync the checkboxes with the actual (unchanged) config
+      $this->rc->output->command('plugin.twofactor_webauthn_setboxes', [ 'activate' => $config['activate'], 'lock' => $config['lock'] ]);
       return;
     }
 
@@ -251,21 +256,12 @@ class twofactor_webauthn extends rcube_plugin {
       $table->add(null, $checkbox->show($config[$name] ? '1' : ''));
     }
 
-    $this->rc->output->add_gui_object('webauthnform', 'twofactor_webauthn-form');
-    $form = $this->rc->output->form_tag([
-      'id' => 'twofactor_webauthn-form',
-      'name' => 'twofactor_webauthn-form',
-      'method' => 'post',
-      'action' => './?_task=settings&_action=plugin.twofactor_webauthn_save',
-    ], $table->show());
-
     $test_button = $this->formButton('plugin.twofactor_webauthn_test', 'button status', 'twofactor_webauthn.test_key');
-    $submit_button = $this->formButton('plugin.twofactor_webauthn_save', 'button mainaction submit', 'save');
 
     $title = html::div([ 'id' => 'prefs-title', 'class' => 'boxtitle' ], $this->gettext('twofactor_webauthn'));
     $keyscontent = html::div([ 'class' => 'boxcontent formcontent' ], $keys);
-    $formcontent = html::div([ 'class' => 'boxcontent formcontent' ], $form);
-    $box = html::div([ 'class' => 'box formcontainer scroller' ], $keyscontent . $test_button . $formcontent . $submit_button);
+    $tablecontent = html::div([ 'class' => 'boxcontent formcontent' ], $table->show());
+    $box = html::div([ 'class' => 'box formcontainer scroller' ], $keyscontent . $test_button . $tablecontent);
 
     $this->include_stylesheet('settings.css');
     $this->include_script('twofactor_webauthn.js');

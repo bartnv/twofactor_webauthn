@@ -6,15 +6,19 @@ if (window.rcmail) {
 		rcmail.register_command('plugin.twofactor_webauthn_prepare', twofactor_webauthn_prepare, true);
 		rcmail.register_command('plugin.twofactor_webauthn_rename', twofactor_webauthn_rename, true);
 		rcmail.register_command('plugin.twofactor_webauthn_delete', twofactor_webauthn_delete, true);
-		rcmail.register_command('plugin.twofactor_webauthn_save', twofactor_webauthn_save, true);
 		rcmail.register_command('plugin.twofactor_webauthn_test', twofactor_webauthn_test);
 		rcmail.addEventListener('plugin.twofactor_webauthn_challenge', twofactor_webauthn_challenge);
 		rcmail.addEventListener('plugin.twofactor_webauthn_list', twofactor_webauthn_list);
+		rcmail.addEventListener('plugin.twofactor_webauthn_setboxes', twofactor_webauthn_setboxes);
 		if (rcmail.env.twofactor_webauthn_keylist) twofactor_webauthn_list(JSON.parse(rcmail.env.twofactor_webauthn_keylist));
 		else rcmail.http_get('plugin.twofactor_webauthn_list');
+		// checkboxes apply immediately; when locked, the server answers with a
+		// webauthn challenge before committing the change
 		$('#twofactor_activate').on('change', function() {
 			if (!this.checked) $('#twofactor_lock').prop('checked', false);
+			twofactor_webauthn_save();
 		});
+		$('#twofactor_lock').on('change', twofactor_webauthn_save);
 	});
 }
 
@@ -37,6 +41,11 @@ function twofactor_webauthn_save() {
 	});
 }
 
+function twofactor_webauthn_setboxes(state) {
+	$('#twofactor_activate').prop('checked', !!state.activate);
+	$('#twofactor_lock').prop('checked', !!state.lock);
+}
+
 function twofactor_webauthn_challenge(data) {
 	if (data.mode == 'register') {
 		webauthnRegister(data.challenge, function(success, info) {
@@ -52,7 +61,11 @@ function twofactor_webauthn_challenge(data) {
 			if (success) {
 				rcmail.http_post('plugin.twofactor_webauthn_check', { response: info });
 			}
-			else { console.log('webauthnAuthenticate failed:', info); }
+			else {
+				console.log('webauthnAuthenticate failed:', info);
+				// resync the checkboxes with the actual config (e.g. cancelled challenge)
+				rcmail.http_get('plugin.twofactor_webauthn_list');
+			}
 		});
 	}
 }
