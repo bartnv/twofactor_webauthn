@@ -4,7 +4,7 @@
  *
  * This RoundCube plugin adds WebAuthn/FIDO2 verification to the login process
  *
- * @version 1.3.0
+ * @version 1.4.0
  * @author Bart Noordervliet <bart@mmvi.nl>
  * @url https://github.com/bartnv/twofactor_webauthn
  */
