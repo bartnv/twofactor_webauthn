@@ -124,8 +124,11 @@ check('challenge stored in session', strlen($challengeReg) === 32);
 [$priv1, $pub1Pem, $x1, $y1] = make_es256_key();
 $credId1 = random_bytes(32);
 $regResp = json_encode(make_registration('localhost', b64u($challengeReg), $credId1, cose_es256($x1, $y1)));
-$keys = $adapter->register($regResp, '', 'Test Key');
+[$keys, $newkey] = $adapter->register($regResp, '', 'Test Key');
 $stored = json_decode($keys);
+check('register returns the blob and the new key entry', count($stored) === 1
+    && $newkey->name === 'Test Key' && $newkey->counter === 5
+    && json_encode($newkey) === json_encode($stored[0]));
 check('one key registered', count($stored) === 1);
 check('stored id is uint8 array', is_array($stored[0]->id) && count($stored[0]->id) === 32 && $stored[0]->id[0] === ord($credId1[0]));
 check('stored key is PEM', str_starts_with($stored[0]->key, '-----BEGIN PUBLIC KEY-----'));

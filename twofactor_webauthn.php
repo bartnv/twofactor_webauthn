@@ -152,7 +152,11 @@ class twofactor_webauthn extends rcube_plugin {
     }
     elseif ($key) {
       $this->saveConfig($config);
-      $this->rc->output->show_message($this->gettext('key_checked') . ' ' . self::keyId($key), 'confirmation');
+      // display the key name if the key has one, like the key list does
+      $keyname = empty($key->name) ? self::keyId($key) : $key->name . ' (' . self::keyId($key) . ')';
+      $this->rc->output->show_message(
+        $this->gettext(['name' => 'key_checked', 'vars' => ['key' => $keyname]]),
+        'confirmation');
     }
     else {
       $this->rc->output->show_message($this->gettext('authentication_failed'), 'warning');
@@ -168,14 +172,15 @@ class twofactor_webauthn extends rcube_plugin {
 
     $config = $this->getConfig();
     try {
-      $config['keys'] = $this->getWebauthn()->register($response, $config['keys'] ?? '', $name);
+      [$config['keys'], $newkey] = $this->getWebauthn()->register($response, $config['keys'] ?? '', $name);
     }
     catch (Exception $e) {
       error_log('twofactor_webauthn: registration failed: ' . $e->getMessage());
       $this->rc->output->show_message($this->gettext('authentication_failed'), 'warning');
       return;
     }
-    $this->keysUpdated($config, 'key_registered');
+    $keyname = empty($newkey->name) ? self::keyId($newkey) : $newkey->name . ' (' . self::keyId($newkey) . ')';
+    $this->keysUpdated($config, 'key_registered', ['key' => $keyname]);
   }
 
   function twofactor_webauthn_rename() {
@@ -194,7 +199,7 @@ class twofactor_webauthn extends rcube_plugin {
       }
     }
     $config['keys'] = json_encode($keys);
-    $this->keysUpdated($config, 'key_renamed', $name);
+    $this->keysUpdated($config, 'key_renamed', ['key' => $name]);
   }
 
   function twofactor_webauthn_delete() {
@@ -204,11 +209,17 @@ class twofactor_webauthn extends rcube_plugin {
     $config = $this->getConfig();
     if (!$this->checkLocked($config)) return;
 
-    $keys = array_filter(json_decode($config['keys']), function($key) use ($id) {
-      return self::keyId($key) !== $id;
+    $deleted = null;
+    $keys = array_filter(json_decode($config['keys']), function($key) use ($id, &$deleted) {
+      if (self::keyId($key) === $id) {
+        $deleted = $key;
+        return false;
+      }
+      return true;
     });
     $config['keys'] = json_encode(array_values($keys));
-    $this->keysUpdated($config, 'key_deleted');
+    $keyname = empty($deleted->name) ? $id : $deleted->name . ' (' . $id . ')';
+    $this->keysUpdated($config, 'key_deleted', ['key' => $keyname]);
   }
 
   function twofactor_webauthn_login() {
@@ -320,12 +331,12 @@ class twofactor_webauthn extends rcube_plugin {
   }
 
   /**
-   * saves the config and refreshes the key list in the settings UI
+   * saves the config and refreshes the key list in the settings UI;
+   * $message may contain $var placeholders, filled from $vars
    */
-  private function keysUpdated($config, $message, $arg = '') {
+  private function keysUpdated($config, $message, $vars = []) {
     $this->saveConfig($config);
-    $text = $this->gettext($message) . ($arg !== '' ? ' ' . $arg : '');
-    $this->rc->output->show_message($text, 'confirmation');
+    $this->rc->output->show_message($this->gettext(['name' => $message, 'vars' => $vars]), 'confirmation');
     $this->rc->output->command('plugin.twofactor_webauthn_list', $this->getList($config));
   }
 

@@ -103,7 +103,7 @@ function twofactor_webauthn_list(data) {
 		    rcmail.display_message(rcmail.gettext('error_locked', 'twofactor_webauthn'), 'error');
 		    return false;
 		  }
-		  var name = prompt(rcmail.gettext('edit_key_name', 'twofactor_webauthn') + ' ' + (key.name??key.id));
+		  var name = prompt(rcmail.gettext('edit_key_name', 'twofactor_webauthn', { key: (key.name ?? key.id) }));
 		  if (name) { return rcmail.command('plugin.twofactor_webauthn_rename', key.id, name); }
 		});
 		ul.find('.delete').on('click', function() {
@@ -111,7 +111,7 @@ function twofactor_webauthn_list(data) {
 		    rcmail.display_message(rcmail.gettext('error_locked', 'twofactor_webauthn'), 'error');
 		    return false;
 		  }
-		  if (confirm(rcmail.gettext('confirm_delete_key', 'twofactor_webauthn') + ' ' + (key.name??key.id) + '?')) {
+		  if (confirm(rcmail.gettext('confirm_delete_key', 'twofactor_webauthn', { key: (key.name ?? key.id) }))) {
 		    return rcmail.command('plugin.twofactor_webauthn_delete', key.id);
 		  }
 		  else return false;

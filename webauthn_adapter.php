@@ -74,7 +74,7 @@ class twofactor_webauthn_adapter {
    *        response.attestationObject, base64url encoded)
    * @param string $userwebauthn the existing stored keys JSON for the user ('' if none)
    * @param string $name optional display name for the new key
-   * @return string modified stored keys JSON
+   * @return array the modified stored keys JSON, and the registered key entry
    * @throws \Exception on invalid response
    */
   public function register($response, $userwebauthn, $name) {
@@ -118,7 +118,7 @@ class twofactor_webauthn_adapter {
         $keys[] = $publicKey;
       }
     }
-    return json_encode($keys);
+    return [json_encode($keys), $publicKey];
   }
 
   /**
